@@ -1,0 +1,27 @@
+name: Deploy PortalCredentials
+
+on:
+  push:
+    branches:
+      - master
+
+jobs:
+  deploy:
+    runs-on: self-hosted
+
+    steps:
+      - name: Pull latest code
+        run: |
+          git config --global --add safe.directory C:/GITProjects/PortalCredentials
+          cd C:\GITProjects\PortalCredentials
+          git pull
+
+      - name: Install dependencies
+        run: |
+          cd C:\GITProjects\PortalCredentials
+          npm install
+
+      - name: Build application
+        run: |
+          cd C:\GITProjects\PortalCredentials
+          npm run build
