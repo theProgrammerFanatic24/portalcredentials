@@ -6,15 +6,18 @@ function insertDB() {
     return
   }
   let fileList = file.files[0];
-  let payload =  new FormData();
-  payload.append("upload",fileList);
-  fetch("/import",{method:"POST",body:payload})
+  let payload = new FormData();
+  payload.append("upload", fileList);
+  fetch("/import", { method: "POST", body: payload })
 }
 
-//Not Correct, Fix logic
 function SendEmail() {
-fetch("/sendemail",{method:"POST"})
-  
+  const campus = (document.getElementById("campus") as HTMLSelectElement).value
+  fetch("/sendemail", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ campus })
+  })
 }
 
 function VerifiedLogin() {
@@ -29,6 +32,12 @@ function VerifiedLogin() {
       <input id='upload' type='file' />
 
       <button type='button' onClick={insertDB}>Import File</button>
+
+      <label htmlFor='campus'>Campus</label>
+      <select id='campus' defaultValue='Brooklyn'>
+        <option value='Brooklyn'>Brooklyn</option>
+        <option value='Bloomfield'>Bloomfield</option>
+      </select>
 
       <button type='button' onClick={SendEmail}>Send Emails</button>
     </>

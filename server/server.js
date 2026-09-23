@@ -1,3 +1,4 @@
+import "dotenv/config";
 import express from "express";
 import multer from "multer";
 import db from "./db.js";
@@ -6,6 +7,13 @@ import nodemailer from "nodemailer";
 import { google } from "googleapis";
 
 const app = express();
+app.use(express.json());
+
+const oauth2Client = new google.auth.OAuth2(
+    process.env.GOOGLE_CLIENT_ID,
+    process.env.GOOGLE_CLIENT_SECRET,
+    "http://localhost:3009/oauth/callback"
+);
 
 /* ============================
    MULTER CONFIG
@@ -136,7 +144,7 @@ app.get("/oauth/callback", async (req, res) => {
     const authCode = req.query.code;
     console.log("Received authorization code:", authCode);
 
-   
+
 
     const { tokens } = await oauth2Client.getToken(authCode);
     console.log("Tokens:", tokens);
@@ -152,6 +160,11 @@ app.get("/oauth/callback", async (req, res) => {
    SEND EMAIL ROUTE
 ============================ */
 app.post("/sendemail", async (req, res) => {
+    const isBloomfield = req.body.campus === "Bloomfield";
+    const ccList = isBloomfield ? "s.martinez@amg.edu" : undefined;
+    const replyToList = isBloomfield
+        ? "i.ratul@amg.edu, s.martinez@amg.edu"
+        : "i.ratul@amg.edu";
     let template =
         "Hello {db.displayname}},Please be aware we reset your password in order for you to access your account,Your username is: {db.username}},Your new temporary Password is: {db.password}}";
 
@@ -161,8 +174,9 @@ app.post("/sendemail", async (req, res) => {
         secure: true,
         auth: {
             type: "OAuth2",
-            user: "intiit123@gmail.com",
-            
+            user: "amgcredentialsender@gmail.com",
+            clientId: process.env.GOOGLE_CLIENT_ID,
+            clientSecret: process.env.GOOGLE_CLIENT_SECRET,
             refreshToken: smptpVar.auth.refreshToken,
             accessToken: smptpVar.auth.accessToken
         }
@@ -172,13 +186,23 @@ app.post("/sendemail", async (req, res) => {
         console.log(err || "SMTP verified");
     });
 
-    db.query(
-        'SELECT display_name,user_name,password,personal_email FROM temp_entra_students WHERE status="pending"',
-        (error, results) => {
-            if (error) {
-                console.log("DB SELECT ERROR:", error);
-                return;
-            } else {
+    db.getConnection((connErr, connection) => {
+        if (connErr) {
+            console.log("DB CONNECTION ERROR:", connErr);
+            return;
+        }
+
+        connection.query(
+            'SELECT display_name,user_name,password,personal_email FROM temp_entra_students WHERE status="pending"',
+            (error, results) => {
+                if (error) {
+                    console.log("DB SELECT ERROR:", error);
+                    connection.release();
+                    return;
+                }
+
+                let completedCount = 0;
+                const totalToSend = results.length;
 
                 for (let i = 0; i < results.length; i++) {
                     let displaynameval = results[i].display_name
@@ -186,9 +210,9 @@ app.post("/sendemail", async (req, res) => {
                     let password_val = results[i].password
                     let personal_email = results[i].personal_email
                     let toEmail = personal_email
-                
+
                     console.log("Hello There " + " " + displaynameval)
-                
+
                     template = `
                 <p>Hello ${displaynameval},</p>
                 
@@ -214,8 +238,8 @@ app.post("/sendemail", async (req, res) => {
                 </p>
                 
                 <p>
-                <a href="https://mystudentportal.amg.edu/CMCPortal/" target="_blank">
-                https://mystudentportal.amg.edu/CMCPortal/
+                <a href="https://amg.students.vias-campus.tech/" target="_blank">
+                https://amg.students.vias-campus.tech/
                 </a>
                 </p>
                 
@@ -224,37 +248,50 @@ app.post("/sendemail", async (req, res) => {
                 </p>
                 
                 <p>
-                <a href="https://www.outlook.office365.com/mail" target="_blank">
-                https://www.outlook.office365.com/mail
+                <a href="https://outlook.cloud.microsoft.com/mail" target="_blank">
+                https://outlook.cloud.microsoft.com/mail
                 </a>
                 </p>
+
+                <p style="font-size:12px; color:#6b7280;">
+                <strong>Disclaimer:</strong> This inbox is not monitored. For questions, comments, and concerns regarding account access, please email
+                <a href="mailto:i.ratul@amg.edu">i.ratul@amg.edu</a>
+                with your full name and question.
+                </p>
                 `;
-                
+
                     console.log(template)
-                
+
                     const mailOptions = {
-                        from: "intiit@gmail.com",
+                        from: "amgcredentialsender@gmail.com",
+                        replyTo: replyToList,
+                        cc: ccList,
                         to: toEmail,
                         subject: "Student Portal Access",
                         html: template
                     };
-                
-                    // 🔴 ONLY CHANGE IS HERE
+
                     setTimeout(() => {
-                
-                        smptpTransport.sendMail(mailOptions,(err, info) => {
+
+                        smptpTransport.sendMail(mailOptions, (err, info) => {
                             if (err) {
                                 console.log("EMAIL ERROR:", err);
                             } else {
                                 console.log("EMAIL SENT:", info.response);
                             }
+
+                            completedCount++;
+                            if (completedCount === totalToSend) {
+                                console.log("All emails processed — releasing DB connection.");
+                                connection.release();
+                            }
                         });
-                
+
                     }, i * 20 * 60 * 1000); // 20 minutes spacing
                 }
             }
-        }
-    );
+        );
+    });
 
     res.send("Send email route hit — SMTP verify executed");
 });
